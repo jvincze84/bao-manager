@@ -4,7 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Bao Manager</title>
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#161b22" media="(prefers-color-scheme: dark)">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Bao Manager">
   <link rel="icon" href="static/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="static/icons/apple-touch-icon.png">
+  <!-- use-credentials: without it the manifest is requested without the auth proxy's cookie -->
+  <link rel="manifest" href="static/manifest.webmanifest" crossorigin="use-credentials">
   <link rel="stylesheet" href="static/vendor/highlight/theme.css">
   <link rel="stylesheet" href="static/style.css">
 </head>
@@ -25,6 +33,12 @@
       <button id="token-renew" class="btn small hidden" title="Renew the app's OpenBao token now">Renew token</button>
     </div>
   </header>
+
+  <div id="session-bar" class="session-bar hidden" role="alert">
+    <span>Your session has expired.</span>
+    <button id="session-login" class="btn primary small">Sign in again</button>
+    <a id="session-login-tab" class="btn small" href="./" target="_blank" rel="noopener" title="Keeps unsaved changes on this page">Sign in in a new window</a>
+  </div>
 
   <div class="layout">
     <aside class="sidebar">

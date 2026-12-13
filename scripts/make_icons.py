@@ -1,6 +1,7 @@
-"""Generate the PWA icons in app/static/icons/ from the SVG below.
+r"""Generate the PWA icons in app/static/icons/ from the SVG below.
 
-    docker run --rm -v "$PWD:/w" -w /w pdf-manager:test python scripts/make_icons.py
+    docker run --rm -v "$PWD:/w" -w /w python:3.13-slim \
+        sh -c "pip install -q pymupdf && python scripts/make_icons.py && chown -R $(id -u):$(id -g) app/static/icons"
 """
 from pathlib import Path
 
@@ -8,22 +9,21 @@ import pymupdf
 
 OUT = Path(__file__).resolve().parent.parent / "app/static/icons"
 
-# Document with folded corner + magnifier, drawn in a 512x512 box (content kept inside the
+BG = "#2f6feb"
+
+# The padlock of favicon.svg in white, drawn in a 512x512 box (content kept inside the
 # central 80% so the same drawing also works as a maskable icon).
-CONTENT = """
-  <path d="M168 96h128l96 96v200a24 24 0 0 1-24 24H168a24 24 0 0 1-24-24V120a24 24 0 0 1 24-24z" fill="#fff"/>
-  <path d="M296 96v72a24 24 0 0 0 24 24h72z" fill="#f8b4b6"/>
-  <rect x="184" y="224" width="144" height="18" rx="9" fill="#f3c2c3"/>
-  <rect x="184" y="266" width="112" height="18" rx="9" fill="#f3c2c3"/>
-  <rect x="184" y="308" width="80" height="18" rx="9" fill="#f3c2c3"/>
-  <circle cx="318" cy="334" r="54" fill="#fff" stroke="#1c2026" stroke-width="22"/>
-  <path d="M357 373l46 46" stroke="#1c2026" stroke-width="28" stroke-linecap="round"/>
+CONTENT = f"""
+  <path d="M184 236v-50a72 72 0 0 1 144 0v50" fill="none" stroke="#fff" stroke-width="34"/>
+  <rect x="122" y="228" width="268" height="178" rx="42" fill="#fff"/>
+  <circle cx="256" cy="302" r="27" fill="{BG}"/>
+  <rect x="244" y="312" width="24" height="50" rx="11" fill="{BG}"/>
 """
 
 
 def svg(rounded: bool, scale: float = 1.0) -> str:
-    bg = '<rect width="512" height="512" rx="112" fill="#e5484d"/>' if rounded \
-        else '<rect width="512" height="512" fill="#e5484d"/>'
+    bg = f'<rect width="512" height="512" rx="112" fill="{BG}"/>' if rounded \
+        else f'<rect width="512" height="512" fill="{BG}"/>'
     off = 256 * (1 - scale)
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">{bg}'
             f'<g transform="translate({off} {off}) scale({scale})">{CONTENT}</g></svg>')
@@ -41,3 +41,5 @@ OUT.mkdir(parents=True, exist_ok=True)
 render(svg(rounded=True), 192, OUT / "icon-192.png")
 render(svg(rounded=True), 512, OUT / "icon-512.png")
 render(svg(rounded=False, scale=0.8), 512, OUT / "icon-maskable-512.png")
+# iOS rounds the corners itself and shows transparency as black.
+render(svg(rounded=False), 180, OUT / "apple-touch-icon.png")

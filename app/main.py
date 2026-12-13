@@ -134,6 +134,9 @@ async def auth_and_headers(request: Request, call_next):
     )
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
+    elif request.url.path.startswith("/static/"):
+        # Revalidate (ETag) on every load: an installed app has no hard reload.
+        response.headers["Cache-Control"] = "no-cache"
     return response
 
 
@@ -735,6 +738,14 @@ async def undelete(payload: dict = Body(...)):
 # Static frontend
 # --------------------------------------------------------------------------- #
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.get("/sw.js")
+async def service_worker():
+    """Served from the root, because the scope of a service worker is its own folder."""
+    return FileResponse(
+        STATIC_DIR / "sw.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"}
+    )
 
 
 @app.get("/")
