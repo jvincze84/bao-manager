@@ -52,15 +52,40 @@ function setChildren(parent, ...children) {
   parent.replaceChildren(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
 }
 
+/** Show or hide the "session expired" bar (login of the auth proxy in front of the app). */
+function setSessionExpired(expired) {
+  $("#session-bar").classList.toggle("hidden", !expired);
+}
+
+function sessionExpiredError() {
+  setSessionExpired(true);
+  const err = new Error("Your session has expired, sign in again");
+  err.status = 401;
+  return err;
+}
+
 async function api(method, url, body) {
-  const opts = { method, headers: {} };
+  // "Accept: application/json" makes oauth2-proxy answer 401 instead of redirecting to the
+  // login page. "redirect: manual" makes the redirects of other proxies recognisable: the API
+  // itself never redirects.
+  const opts = { method, headers: { Accept: "application/json" }, redirect: "manual" };
   if (body !== undefined) {
     opts.headers["Content-Type"] = "application/json";
     opts.body = JSON.stringify(body);
   }
-  const r = await fetch(url, opts);
+  let r;
+  try {
+    r = await fetch(url, opts);
+  } catch (_) {
+    throw new Error("Cannot reach the server. Check your network connection.");
+  }
+  if (r.type === "opaqueredirect") throw sessionExpiredError();
   let data = null;
   try { data = await r.json(); } catch (_) { /* empty */ }
+  // Errors of the backend (including a 401/403 from OpenBao) always have a "detail", and its
+  // successful answers are always JSON. Anything else comes from the proxy.
+  if (r.ok ? data === null : (r.status === 401 || r.status === 403) && !(data && data.detail)) throw sessionExpiredError();
+  setSessionExpired(false);
   if (!r.ok) {
     const msg = (data && (data.detail || data.message)) || `HTTP ${r.status}`;
     const err = new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
@@ -814,7 +839,7 @@ function diffView(da, db) {
     return el("div", { class: "diff-key" },
       el("div", { class: "diff-key-head" },
         el("span", { class: "st-" + st }, { added: "+", removed: "−", changed: "~", unchanged: "=" }[st]),
-        el("span", { style: "flex:1" }, k),
+        el("span", { class: "diff-key-name", style: "flex:1" }, k),
         el("span", { class: "small st-" + st }, st + (st === "changed" ? ` (+${adds} −${dels} lines)` : ""))),
       state.diff.show && st !== "unchanged"
         ? el("div", { class: "diff-lines" }, ...lines.map((l) => el("div", { class: l.t }, (l.t === "add" ? "+ " : l.t === "del" ? "- " : "  ") + l.s)))
@@ -910,7 +935,14 @@ async function renderEditor(mode) {
     };
     const sync = () => { autosize(valIn); paint(); };
     valIn.addEventListener("scroll", () => { hl.scrollTop = valIn.scrollTop; hl.scrollLeft = valIn.scrollLeft; });
-    requestAnimationFrame(sync); // autosize needs the element in the DOM
+    // autosize needs the element in the DOM, and the text wraps differently after the width
+    // changes (rotated phone, resized window). The observer also fires once at the start.
+    let width = 0;
+    new ResizeObserver(() => {
+      if (editor.clientWidth === width) return;
+      width = editor.clientWidth;
+      if (width) requestAnimationFrame(sync);
+    }).observe(editor);
     const opts = el("div", { class: "edit-opts" });
     const fileIn = el("input", { type: "file", class: "hidden" });
 
@@ -1212,7 +1244,35 @@ async function navigateFromHash() {
   else await openSecret(p);
 }
 
+// --------------------------------------------------------------------------
+// PWA and the session of the auth proxy
+// --------------------------------------------------------------------------
+const RETURN_KEY = "bao-manager.return-hash";
+
+/** Load the page again, so that the proxy can show its login page. */
+function signInAgain() {
+  // The URL hash does not survive the round trip to the login page.
+  try { sessionStorage.setItem(RETURN_KEY, location.hash); } catch (_) { /* storage is blocked */ }
+  location.reload();
+}
+
+function restoreHash() {
+  try {
+    const h = sessionStorage.getItem(RETURN_KEY);
+    sessionStorage.removeItem(RETURN_KEY);
+    if (h && !location.hash) history.replaceState(null, "", h);
+  } catch (_) { /* storage is blocked */ }
+}
+
+function registerServiceWorker() {
+  // Needs HTTPS (or localhost). The app works the same without it.
+  if (!("serviceWorker" in navigator)) return;
+  navigator.serviceWorker.register("sw.js").catch((e) => console.warn("Service worker not registered:", e.message));
+}
+
 async function init() {
+  registerServiceWorker();
+  $("#session-login").addEventListener("click", signInAgain);
   $("#modal-close").addEventListener("click", closeModal);
   $("#modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); });
   document.addEventListener("keydown", (e) => {
@@ -1238,6 +1298,7 @@ async function init() {
     $("#token-renew").addEventListener("click", () => renewToken());
     loadToken().catch(() => { /* shown in the top bar */ });
     await loadMounts();
+    restoreHash();
     await navigateFromHash();
   } catch (e) {
     $("#main").replaceChildren(el("div", { class: "error-box" }, "Failed to initialise: " + e.message));

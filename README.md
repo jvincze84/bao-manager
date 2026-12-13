@@ -29,6 +29,9 @@ day-to-day secret handling:
   hidden until you turn on "Show values". `-b64` values are decoded first.
 - The editor has a random password generator and can load a value from a file.
 - The app renews its own OpenBao token automatically, or on demand with a button.
+- **Installable (PWA)** on desktop and mobile, also behind an authenticating
+  proxy. Secrets are never stored on the device, see
+  [Installing as an app](#installing-as-an-app-pwa).
 - Edits are saved with check-and-set, so a concurrent change is never
   silently overwritten.
 
@@ -37,7 +40,7 @@ environment and exposes only a narrow set of KV operations.
 
 > **Security note:** anyone who can reach the web UI has the permissions of the
 > configured token. Do not expose it publicly. Put it behind an authenticating
-> proxy (for example oauth2-proxy or ingress auth), or at least enable the
+> proxy (for example [oauth2-proxy or NetBird](#behind-an-authenticating-proxy)), or at least enable the
 > built-in basic auth (`APP_BASIC_AUTH_USER` / `APP_BASIC_AUTH_PASSWORD`).
 > Give the token a policy that covers only the KV mounts it needs.
 
@@ -150,7 +153,7 @@ renewed up to its maximum TTL.
 
 ```bash
 docker compose --profile dev up --build
-# UI:      http://localhost:8080
+# UI:      http://localhost:7777
 # OpenBao: http://localhost:8200 (root token: root)
 ```
 
@@ -158,7 +161,7 @@ The `openbao-init` service creates a `common` (KV v2) and a `legacy` (KV v1)
 engine with sample secrets, including a `-b64` key and several versions.
 `docker compose --profile dev down -v` removes everything.
 
-If port 8080 is taken, set `APP_PORT=8088`. To make the CLI hints point to
+The UI port is set under `ports` in `docker-compose.yml`. To make the CLI hints point to
 the published dev port, set `CLI_BAO_ADDR=http://localhost:8200`.
 
 ### Against a real OpenBao
@@ -189,6 +192,71 @@ pip install -r requirements.txt
 BAO_ADDR=http://localhost:8200 BAO_TOKEN=root uvicorn app.main:app --reload --port 8080
 ```
 
+## Installing as an app (PWA)
+
+Open the UI over **HTTPS** (or on `localhost`) and install it:
+
+- **Chrome / Edge:** the install icon in the address bar, or menu → *Install*.
+- **Android (Chrome):** menu → *Add to Home screen* → *Install*.
+- **iPhone / iPad (Safari):** Share → *Add to Home Screen*.
+
+Over plain HTTP the UI works as before, but browsers do not offer the
+installation.
+
+**There is no offline access to secrets, on purpose.** The service worker
+(`sw.js`) caches nothing: no API response, page or asset. It only shows an
+"unreachable" page, which retries by itself, when the server does not answer.
+A new app version is therefore active at the next start, with nothing to clear.
+
+To regenerate the icons, edit and run `scripts/make_icons.py`.
+
+## Behind an authenticating proxy
+
+The app needs no setting for this. When the proxy's session expires, a bar
+with **Sign in again** appears; after the login you are back at the same secret.
+To keep unsaved edits, use **Sign in in a new window**, then return and save.
+
+Two paths are worth exempting from authentication: `/static/` (frontend code,
+manifest and icons) and `/sw.js`. They contain no secrets. Without the
+exemption the app still works and installs on Chromium browsers, but devices
+that fetch the icon without cookies (iOS) may show a generic one. **Never exempt
+`/` or `/api/`.** The app itself must be reachable only through the proxy.
+
+### oauth2-proxy
+
+```bash
+oauth2-proxy \
+  --upstream=http://bao-manager:8080 \
+  --skip-auth-route='GET=^/(sw\.js|static/.*)$' \
+  --cookie-secure=true --cookie-samesite=lax \
+  …   # provider, client ID/secret, cookie secret, allowed e-mails or groups
+```
+
+- Expired API calls get a `401` instead of a redirect, because the frontend sends
+  `Accept: application/json`. `--api-route` is not needed.
+- With `auth_request` (Nginx) or forward auth (Traefik), make the exemption in
+  the ingress instead. If the ingress redirects expired API calls to the login
+  page, the app recognises that too.
+- Set `--cookie-expire` and `--cookie-refresh` to choose how long the installed
+  app stays signed in.
+- Limit access with `--allowed-group`, `--authenticated-emails-file` or similar:
+  every user who gets in has the permissions of the OpenBao token.
+
+### NetBird reverse proxy
+
+1. Create an HTTP service with a target for `/` that points to port `8080` of
+   the app, and turn on SSO (or password / PIN) authentication.
+2. Optional, for the icons: add a second target with the path `/static/` and the
+   same destination. Under *Optional Settings*, set *Access* to
+   *Bypass authentication* and turn on *Preserve Full Path*, so that the app still
+   receives `/static/…`. This needs NetBird proxy 0.81 or newer; older proxies
+   ignore the bypass.
+
+NetBird sessions last 24 hours, so expect to sign in once a day. With
+*NetBird-Only* access there is no login page, but the device must be connected
+to NetBird; otherwise the app shows its "unreachable" page. See the NetBird docs on
+[authentication](https://docs.netbird.io/manage/reverse-proxy/authentication).
+
 ## Kubernetes notes
 
 Manifests are not included yet. The image is ready for them:
@@ -200,7 +268,8 @@ Manifests are not included yet. The image is ready for them:
 - Put the token in a Secret and pass it with `env.valueFrom.secretKeyRef`
   (`BAO_TOKEN`), or mount it as a file and set `BAO_TOKEN_FILE`.
 - All frontend URLs are relative, so the app also works under an ingress
-  sub-path, as long as the prefix is stripped.
+  sub-path, as long as the prefix is stripped. This includes the PWA.
+- The PWA needs HTTPS, so terminate TLS at the Ingress.
 
 ## UI tips
 

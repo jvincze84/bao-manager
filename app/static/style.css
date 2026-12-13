@@ -13,6 +13,7 @@
   --add-bg: #dafbe1;
   --del-bg: #ffebe9;
   --chg-bg: #fff8c5;
+  --key: #8250df;
   --code-bg: #f6f8fa;
   --code-text: #1f2328;
   --radius: 8px;
@@ -35,6 +36,7 @@
     --add-bg: #12361f;
     --del-bg: #3d1418;
     --chg-bg: #3a300c;
+    --key: #d2a8ff;
     --code-bg: #010409;
     --code-text: #e6edf3;
     color-scheme: dark;
@@ -66,6 +68,12 @@ code, pre, .mono { font-family: var(--mono); font-size: var(--mono-size); }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 16px; }
 .topbar-mid { display: flex; align-items: center; gap: 8px; flex: 1; }
 .topbar-right { display: flex; align-items: center; gap: 12px; }
+
+.session-bar {
+  display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px 12px;
+  padding: 8px 16px; background: var(--chg-bg); border-bottom: 1px solid var(--border);
+}
+.session-bar .btn { text-decoration: none; }
 
 select, input, textarea {
   font: inherit; color: var(--text);
@@ -138,7 +146,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--primary); o
 mark { background: var(--chg-bg); color: inherit; border-radius: 2px; }
 .kv-table tr.hit td.key { box-shadow: inset 3px 0 0 var(--primary); background: var(--chg-bg); }
 
-.main { flex: 1; overflow: auto; padding: 20px 24px; }
+.main { flex: 1; min-width: 0; overflow: auto; padding: 20px 24px; container-type: inline-size; }
 .empty-state { text-align: center; margin-top: 15vh; }
 
 /* ---------- secret view ---------- */
@@ -175,6 +183,10 @@ pre.value-box code.hljs, pre.cli-code code.hljs {
 .syntax-pick label { color: var(--muted); }
 .value-box.masked { letter-spacing: 2px; color: var(--muted); }
 .value-note { margin-top: 4px; font-size: 12px; }
+
+/* key names stand out from the values: secret view, editor and diff */
+.kv-table td.key, .edit-row input.key-input, .diff-key-name { color: var(--key); font-weight: 600; }
+.edit-row input.key-input::placeholder { color: var(--muted); font-weight: 400; }
 
 /* edit form */
 .edit-row td { vertical-align: top; }
@@ -265,7 +277,31 @@ pre.value-box code.hljs, pre.cli-code code.hljs {
 .error-box { color: var(--danger); padding: 12px; border: 1px solid var(--danger); border-radius: 6px; background: var(--del-bg); }
 
 @media (max-width: 760px) {
+  .topbar { flex-wrap: wrap; gap: 6px 12px; }
+  .brand, .badge { white-space: nowrap; }
+  .topbar-mid { justify-content: flex-end; min-width: 0; }
+  .topbar-mid select { min-width: 0; }
+  .topbar-right { width: 100%; flex-wrap: wrap; gap: 4px 8px; }
+  .topbar-right .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .layout { flex-direction: column; }
   .sidebar { width: 100%; max-width: none; resize: none; max-height: 40vh; }
-  .kv-table td.key { width: 35%; }
+  .main { padding: 14px 12px; }
+  /* The editor gets the whole height; Cancel or Save brings the folder list back. */
+  .layout:has(.form-foot) .sidebar { display: none; }
+  .btn.small { padding: 5px 10px; font-size: 13px; }
+}
+
+/* Tables in a narrow main area (phones, also in landscape next to the sidebar):
+   each row becomes a block with the key, the value and the buttons below each other. */
+@container (max-width: 640px) {
+  .kv-table, .kv-table thead, .kv-table tbody, .kv-table tr { display: block; }
+  .kv-table td, .kv-table td.key, .kv-table td.actions { display: block; width: auto; border-bottom: none; padding: 4px 10px; white-space: normal; }
+  .kv-table tr { padding: 6px 0; border-bottom: 1px solid var(--border); }
+  .kv-table tbody tr:last-child { border-bottom: none; }
+  .kv-table td.actions .btn-row { flex-wrap: wrap; }
+  /* Of the header only "Reveal all" is useful here. */
+  .kv-table thead tr { padding: 0; background: var(--panel-2); }
+  .kv-table th, .ver-table thead { display: none; }
+  .ver-table td:first-child::before { content: "Version "; }
+  .kv-table th.actions:not(:empty) { display: block; width: auto; border-bottom: none; padding: 4px 10px; }
 }
