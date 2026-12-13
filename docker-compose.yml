@@ -1,0 +1,65 @@
+# Usage:
+#   Local test with a throw-away OpenBao dev server:
+#     docker compose --profile dev up --build
+#   Against a real OpenBao (set BAO_ADDR / BAO_TOKEN in .env or the shell):
+#     docker compose up --build bao-manager
+services:
+  bao-manager:
+    build: .
+    image: bao-manager:latest
+    ports:
+      - "7777:8080"
+    environment:
+      BAO_ADDR: ${BAO_ADDR:-http://openbao:8200}
+      BAO_TOKEN: ${BAO_TOKEN:-root}
+      CLI_BAO_ADDR: ${CLI_BAO_ADDR:-}
+      BAO_KV_MOUNTS: ${BAO_KV_MOUNTS:-}
+      BAO_NAMESPACE: ${BAO_NAMESPACE:-}
+      BAO_SKIP_VERIFY: ${BAO_SKIP_VERIFY:-false}
+      SEARCH_INDEX_TTL: ${SEARCH_INDEX_TTL:-300}
+      BAO_TOKEN_RENEW: ${BAO_TOKEN_RENEW:-true}
+      BAO_TOKEN_RENEW_INTERVAL: ${BAO_TOKEN_RENEW_INTERVAL:-3600}
+      APP_BASIC_AUTH_USER: ${APP_BASIC_AUTH_USER:-}
+      APP_BASIC_AUTH_PASSWORD: ${APP_BASIC_AUTH_PASSWORD:-}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    restart: unless-stopped
+
+  # Throw-away OpenBao dev server (in-memory, root token "root").
+  openbao:
+    profiles: ["dev"]
+    image: openbao/openbao:latest
+    command: ["server", "-dev", "-dev-root-token-id=root", "-dev-listen-address=0.0.0.0:8200"]
+    cap_add: ["IPC_LOCK"]
+    ports:
+      - "8200:8200"
+    healthcheck:
+      test: ["CMD", "bao", "status", "-address=http://127.0.0.1:8200"]
+      interval: 2s
+      retries: 20
+
+  # Creates the "common" KV v2 engine and some sample secrets in the dev server.
+  openbao-init:
+    profiles: ["dev"]
+    image: openbao/openbao:latest
+    depends_on:
+      openbao:
+        condition: service_healthy
+    environment:
+      BAO_ADDR: http://openbao:8200
+      BAO_TOKEN: root
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        bao secrets enable -path=common -version=2 kv || true
+        bao secrets enable -path=legacy -version=1 kv || true
+        bao kv put -mount=common apps/web/db username=app password=s3cr3t
+        bao kv patch -mount=common apps/web/db password=n3w-s3cr3t host=db.local
+        bao kv put -mount=common apps/web/tls cert-b64=$$(printf 'line1\nline2\n' | base64 -w0) note='multi
+        line'
+        bao kv put -mount=common test001 foo=bar
+        printf 'services:\n  web:\n    image: nginx:1.27 # pinned\n    ports:\n      - "8080:80"\n    environment:\n      DEBUG: "true"\n' > /tmp/compose.yaml
+        printf '#!/bin/bash\nset -euo pipefail\nfor f in /etc/*.conf; do\n  echo "Found: $$f"\ndone\n' > /tmp/backup.sh
+        printf '$$creds = Get-Credential\nGet-ChildItem -Path C:\\Temp | Where-Object { $$_.Length -gt 1MB }\nWrite-Host "Done" -ForegroundColor Green\n' > /tmp/setup.ps1
+        bao kv put -mount=common samples/code docker-compose.yaml=@/tmp/compose.yaml backup.sh=@/tmp/backup.sh setup.ps1=@/tmp/setup.ps1 config='{"name": "demo", "replicas": 3, "enabled": true}' script-b64=$$(base64 -w0 /tmp/backup.sh)
+        bao kv put -mount=legacy old/item key=value

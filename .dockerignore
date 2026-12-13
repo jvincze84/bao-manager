@@ -1,0 +1,10 @@
+.git
+.env
+*.env
+__pycache__
+*.pyc
+.venv
+docker-compose*.yml
+README.md
+CLAUDE.md
+*.token

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bao Manager</title>
+  <link rel="icon" href="static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="static/vendor/highlight/theme.css">
+  <link rel="stylesheet" href="static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="static/favicon.svg" alt="" width="22" height="22">
+      <span>Bao Manager</span>
+    </div>
+    <div class="topbar-mid">
+      <label class="sr-only" for="mount-select">KV engine</label>
+      <select id="mount-select" title="KV secrets engine"></select>
+      <span id="mount-version" class="badge"></span>
+    </div>
+    <div class="topbar-right">
+      <button id="addr-btn" class="btn ghost small" title="Copy 'export BAO_ADDR=…' for the CLI"></button>
+      <button id="token-info" class="btn ghost small" title="Token details"></button>
+      <button id="token-renew" class="btn small hidden" title="Renew the app's OpenBao token now">Renew token</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-head">
+        <nav id="breadcrumb" class="breadcrumb"></nav>
+        <div class="sidebar-tools">
+          <input id="filter" type="search" placeholder="Search secrets and keys…" title="Filters this folder and searches all folders (press / to focus)" autocomplete="off">
+          <button id="refresh-btn" class="btn ghost icon" title="Refresh">⟳</button>
+          <button id="new-btn" class="btn primary small" title="Create a new secret">+ New</button>
+        </div>
+      </div>
+      <ul id="key-list" class="key-list"></ul>
+      <div id="search-results"></div>
+    </aside>
+
+    <main id="main" class="main">
+      <div class="empty-state">
+        <h2>Select a secret</h2>
+        <p class="muted">Browse folders on the left, or create a new secret with <b>+ New</b>.</p>
+      </div>
+    </main>
+  </div>
+
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 id="modal-title"></h3>
+        <button id="modal-close" class="btn ghost icon" title="Close">✕</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="static/vendor/highlight/highlight.min.js"></script>
+  <script src="static/vendor/highlight/powershell.min.js"></script>
+  <script src="static/vendor/highlight/dockerfile.min.js"></script>
+  <script src="static/vendor/highlight/nginx.min.js"></script>
+  <script src="static/vendor/highlight/apache.min.js"></script>
+  <script src="static/vendor/highlight/properties.min.js"></script>
+  <script src="static/vendor/highlight/pgsql.min.js"></script>
+  <script src="static/app.js"></script>
+</body>
+</html>
