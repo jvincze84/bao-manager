@@ -839,7 +839,7 @@ function diffView(da, db) {
     return el("div", { class: "diff-key" },
       el("div", { class: "diff-key-head" },
         el("span", { class: "st-" + st }, { added: "+", removed: "−", changed: "~", unchanged: "=" }[st]),
-        el("span", { style: "flex:1" }, k),
+        el("span", { class: "diff-key-name", style: "flex:1" }, k),
         el("span", { class: "small st-" + st }, st + (st === "changed" ? ` (+${adds} −${dels} lines)` : ""))),
       state.diff.show && st !== "unchanged"
         ? el("div", { class: "diff-lines" }, ...lines.map((l) => el("div", { class: l.t }, (l.t === "add" ? "+ " : l.t === "del" ? "- " : "  ") + l.s)))

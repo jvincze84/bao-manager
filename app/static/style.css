@@ -13,6 +13,7 @@
   --add-bg: #dafbe1;
   --del-bg: #ffebe9;
   --chg-bg: #fff8c5;
+  --key: #8250df;
   --code-bg: #f6f8fa;
   --code-text: #1f2328;
   --radius: 8px;
@@ -35,6 +36,7 @@
     --add-bg: #12361f;
     --del-bg: #3d1418;
     --chg-bg: #3a300c;
+    --key: #d2a8ff;
     --code-bg: #010409;
     --code-text: #e6edf3;
     color-scheme: dark;
@@ -182,6 +184,10 @@ pre.value-box code.hljs, pre.cli-code code.hljs {
 .value-box.masked { letter-spacing: 2px; color: var(--muted); }
 .value-note { margin-top: 4px; font-size: 12px; }
 
+/* key names stand out from the values: secret view, editor and diff */
+.kv-table td.key, .edit-row input.key-input, .diff-key-name { color: var(--key); font-weight: 600; }
+.edit-row input.key-input::placeholder { color: var(--muted); font-weight: 400; }
+
 /* edit form */
 .edit-row td { vertical-align: top; }
 .edit-row input.key-input { width: 100%; font-family: var(--mono); font-size: var(--mono-size); }
@@ -292,7 +298,6 @@ pre.value-box code.hljs, pre.cli-code code.hljs {
   .kv-table td, .kv-table td.key, .kv-table td.actions { display: block; width: auto; border-bottom: none; padding: 4px 10px; white-space: normal; }
   .kv-table tr { padding: 6px 0; border-bottom: 1px solid var(--border); }
   .kv-table tbody tr:last-child { border-bottom: none; }
-  .kv-table td.key { font-weight: 600; }
   .kv-table td.actions .btn-row { flex-wrap: wrap; }
   /* Of the header only "Reveal all" is useful here. */
   .kv-table thead tr { padding: 0; background: var(--panel-2); }
