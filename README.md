@@ -8,6 +8,9 @@ day-to-day secret handling:
 - **Search** folder, secret and key names in the whole engine. Values are never
   searched.
 - Read, **create**, **patch** and **delete** secrets.
+- **Move** keys to another secret, new or existing, also in another engine. Moving
+  all keys moves the whole secret (without its version history). Existing keys are
+  overwritten only if you ask for it.
 - Values are masked by default. Each value has **Show**, **Copy** and **CLI** buttons.
 - **CLI equivalents** for every action (`bao kv get …`, `bao kv patch …`,
   `bao kv delete …`), each with a copy button.
@@ -323,5 +326,6 @@ the CSP stays `'self'`.
 | GET | `/api/search?mount=&q=[&folder=&limit=&refresh=true]` | Search folder, secret and key names |
 | POST | `/api/secret` `{mount,path,data}` | Create; fails with 409 if the secret exists |
 | PATCH | `/api/secret` `{mount,path,data,cas}` | JSON merge patch; a `null` value removes the key |
+| POST | `/api/move` `{mount,path,keys,cas,to_mount,to_path,overwrite}` | Move keys to another secret; fails with 409 if a key exists there and `overwrite` is not `true` |
 | DELETE | `/api/secret?mount=&path=&mode=latest\|versions\|destroy\|all[&versions=1,2]` | Delete |
 | POST | `/api/undelete` `{mount,path,versions}` | Undelete versions |

@@ -266,6 +266,19 @@ pre.value-box code.hljs, pre.cli-code code.hljs {
 .token-table { margin-bottom: 14px; }
 .token-table th { width: 30%; }
 
+/* move keys */
+.move-keys { max-height: 30vh; overflow: auto; border: 1px solid var(--border); border-radius: 6px; padding: 4px 0; margin: 8px 0 12px; }
+.move-keys label { display: flex; align-items: center; gap: 8px; padding: 4px 10px; cursor: pointer; }
+.move-keys label:hover { background: var(--panel-2); }
+.move-key { font-family: var(--mono); font-size: var(--mono-size); color: var(--key); font-weight: 600; word-break: break-all; }
+.move-source { word-break: break-all; }
+.move-target { display: flex; flex-wrap: wrap; gap: 0 10px; }
+.move-target .field { margin-bottom: 0; min-width: 0; }
+.move-target .field:last-child { flex: 1 1 240px; }
+.move-overwrite { display: flex; align-items: center; gap: 8px; margin: 10px 0; cursor: pointer; }
+.move-error { margin-bottom: 10px; word-break: break-word; }
+.move-foot { justify-content: flex-end; margin-bottom: 14px; }
+
 /* toast */
 .toast {
   position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);

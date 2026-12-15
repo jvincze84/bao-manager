@@ -682,6 +682,94 @@ async def patch_secret(payload: dict = Body(...)):
     return {"ok": True}
 
 
+async def _read_latest(mount: str, ver: int, path: str) -> tuple[dict | None, int]:
+    """Return (data, version) of the latest version. The data is None if there is no
+    secret or its latest version is deleted. The version is 0 if there is none (and on v1)."""
+    if ver == 1:
+        res = await bao("GET", f"{mount}/{path}", allow_404=True)
+        return (None if res.get("_404") else res.get("data") or {}), 0
+    res = await bao("GET", f"{mount}/data/{path}", allow_404=True)
+    body = res.get("data") or {}
+    return body.get("data"), int((body.get("metadata") or {}).get("version") or 0)
+
+
+async def _write_all(mount: str, ver: int, path: str, data: dict, cas: int) -> None:
+    """Write the whole secret. Unlike a merge patch, this keeps nested values exactly."""
+    if ver == 1:
+        await bao("POST", f"{mount}/{path}", json=data)
+    else:
+        await bao("POST", f"{mount}/data/{path}", json={"options": {"cas": cas}, "data": data})
+
+
+@app.post("/api/move")
+async def move_keys(payload: dict = Body(...)):
+    """Move keys of the latest version to another (new or existing) secret.
+
+    The destination is written first, so a failure can leave the keys in both
+    places but never loses them. If no key is left, the source is deleted (a soft
+    delete of the latest version on v2).
+    """
+    mount = str(payload.get("mount", "")).strip("/")
+    to_mount = str(payload.get("to_mount") or mount).strip("/")
+    ver = await mount_version(mount)
+    to_ver = await mount_version(to_mount)
+    src = require_secret_path(str(payload.get("path", "")))
+    dst = require_secret_path(str(payload.get("to_path", "")))
+    keys = payload.get("keys")
+    if not isinstance(keys, list) or not keys or not all(isinstance(k, str) and k for k in keys):
+        raise HTTPException(400, "'keys' must be a non-empty list of key names")
+    if (mount, src) == (to_mount, dst):
+        raise HTTPException(400, "The destination is the same secret")
+
+    data, version = await _read_latest(mount, ver, src)
+    if data is None:
+        raise HTTPException(404, "Secret not found, or its latest version is deleted")
+    cas = payload.get("cas")
+    if ver == 2 and cas is not None and int(cas) != version:
+        raise HTTPException(409, "The secret was modified meanwhile. Reload and try again.")
+    missing = [k for k in keys if k not in data]
+    if missing:
+        raise HTTPException(409, f"Not in the secret any more: {', '.join(missing)}")
+
+    to_data, to_version = await _read_latest(to_mount, to_ver, dst)
+    existing = [k for k in keys if k in (to_data or {})]
+    if existing and payload.get("overwrite") is not True:
+        raise HTTPException(409, f"Already exists at the destination: {', '.join(existing)}")
+    merged = {**(to_data or {}), **{k: data[k] for k in keys}}
+    try:
+        await _write_all(to_mount, to_ver, dst, merged, to_version)
+    except HTTPException as exc:
+        if exc.status_code == 400 and "check-and-set" in str(exc.detail):
+            raise HTTPException(409, "The destination was modified meanwhile. Try again.") from exc
+        raise
+    await index_touch(to_mount, to_ver, dst)
+
+    rest = {k: v for k, v in data.items() if k not in keys}
+    try:
+        if rest and ver == 2:
+            await bao(
+                "PATCH",
+                f"{mount}/data/{src}",
+                json={"options": {"cas": version}, "data": dict.fromkeys(keys)},
+                content_type="application/merge-patch+json",
+            )
+        else:
+            # Neither a delete nor KV v1 has check-and-set: look again before the change.
+            if await _read_latest(mount, ver, src) != (data, version):
+                raise HTTPException(409, "the secret was modified meanwhile")
+            if rest:
+                await _write_all(mount, ver, src, rest, version)
+            else:
+                await bao("DELETE", f"{mount}/data/{src}" if ver == 2 else f"{mount}/{src}")
+    except HTTPException as exc:
+        raise HTTPException(
+            exc.status_code,
+            f"Copied to {to_mount}/{dst}, but not removed from {mount}/{src}: {exc.detail}",
+        ) from exc
+    await index_touch(mount, ver, src)
+    return {"ok": True, "source_deleted": not rest}
+
+
 @app.delete("/api/secret")
 async def delete_secret(
     mount: str = Query(...),
