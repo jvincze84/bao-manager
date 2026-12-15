@@ -269,7 +269,7 @@ function shq(s) {
 }
 
 const cli = {
-  m: () => `-mount=${shq(state.mount)}`,
+  m: (mount = state.mount) => `-mount=${shq(mount)}`,
   ver: (v) => (v ? ` -version=${v}` : ""),
   list: (folder) => `bao kv list ${cli.m()}${folder ? " " + shq(folder) : ""}`,
   /** Shell function that prints every secret path of the mount. */
@@ -316,6 +316,26 @@ const cli = {
     parts.push(shq(path));
     for (const [k, v] of Object.entries(data)) parts.push(cli.kvArg(k, v));
     return parts.join(" ");
+  },
+  /** Commands that move keys to another secret. Values go through pipes, never into the
+   *  shell history. `to` is {mount, version, path, exists}. */
+  move: (path, keys, all, cas, to) => {
+    const names = keys.map((k) => JSON.stringify(k));
+    const src = `bao kv get ${cli.m()} -format=json ${shq(path)}`;
+    const dst = `${cli.m(to.mount)} ${shq(to.path)}`;
+    const data = state.kvVersion === 2 ? ".data.data" : ".data";
+    const pick = all ? data : `${data} | {${names.join(", ")}}`;
+    let copy;
+    if (to.version === 1 && to.exists) {
+      copy = `jq -s ${shq(`.[0].data + (.[1]${pick})`)} \\\n    <(bao kv get -format=json ${dst}) \\\n    <(${src}) |\n  bao kv put ${dst} -`;
+    } else {
+      const write = to.exists ? "patch" : to.version === 2 ? "put -cas=0" : "put";
+      copy = `${src} |\n  jq ${shq(pick)} |\n  bao kv ${write} ${dst} -`;
+    }
+    const remove = all ? cli.del(path)
+      : state.kvVersion === 2 ? cli.patch(path, {}, keys, cas)
+      : `${src} |\n  jq ${shq(`.data | del(${names.map((n) => `.[${n}]`).join(", ")})`)} |\n  bao kv put ${cli.m()} ${shq(path)} -`;
+    return { copy, remove };
   },
   del: (path) => `bao kv delete ${cli.m()} ${shq(path)}`,
   delVersions: (path, vs) => `bao kv delete ${cli.m()} -versions=${vs.join(",")} ${shq(path)}`,
@@ -604,6 +624,7 @@ function renderSecret() {
         ]),
       }, "CLI"),
       el("button", { class: "btn primary", onclick: () => renderEditor("edit") }, "Edit"),
+      canMove() ? el("button", { class: "btn", title: "Move keys, or the whole secret, to another place", onclick: () => moveDialog() }, "Move") : null,
       el("button", { class: "btn danger", onclick: deleteMenu }, "Delete")));
 
   const tabs = state.kvVersion === 2
@@ -712,7 +733,8 @@ function valueRow(path, key, raw) {
             { label: "Read" + (b64 ? " (decoded)" : ""), cmd: cli.field(path, key, state.viewVersion) },
             { label: "Update from file", cmd: cli.patchStdin(path, key), note: b64 ? "The file is base64 encoded before it is stored." : "Replace value.txt with your file. Trailing newlines in the file are kept." },
           ]),
-        }, "CLI"))));
+        }, "CLI"),
+        canMove() ? el("button", { class: "btn small", title: "Move this key to another secret", onclick: () => moveDialog(key) }, "Move") : null)));
 }
 
 // ---------- versions ----------
@@ -1089,6 +1111,137 @@ function showEmpty() {
   $("#main").replaceChildren(el("div", { class: "empty-state" },
     el("h2", {}, "Select a secret"),
     el("p", { class: "muted" }, "Browse folders on the left, or create a new secret with + New.")));
+}
+
+// --------------------------------------------------------------------------
+// Move keys to another secret
+// --------------------------------------------------------------------------
+/** Only keys of the latest version can be moved. */
+function canMove() {
+  const { data, metadata } = state.secret;
+  return !!data && Object.keys(data).length > 0 && (!metadata || !state.meta || metadata.version === state.meta.current_version);
+}
+
+/** Dialog to move one key (preselected), several keys or, without `key`, the whole secret. */
+function moveDialog(key) {
+  const path = state.selected;
+  const cas = state.secret.metadata ? state.secret.metadata.version : null;
+  const keys = Object.keys(state.secret.data).sort((a, b) => a.localeCompare(b));
+  const chosen = new Set(key ? [key] : keys);
+  let listed = null;     // folder shown in the suggestions, as "mount/folder"
+  let names = [];        // its content
+  let busy = false;
+
+  const boxes = keys.map((k) => el("input", { type: "checkbox", checked: chosen.has(k), onchange: (e) => { e.target.checked ? chosen.add(k) : chosen.delete(k); draw(); } }));
+  const allBox = el("input", { type: "checkbox", onchange: () => {
+    keys.forEach((k, i) => { boxes[i].checked = allBox.checked; allBox.checked ? chosen.add(k) : chosen.delete(k); });
+    draw();
+  } });
+  const mountSel = el("select", { id: "move-mount", onchange: () => { suggest(); draw(); } },
+    state.mounts.map((m) => el("option", { value: m.name, selected: m.name === state.mount }, m.name)));
+  const pathIn = el("input", { id: "move-path", type: "text", value: state.folder, placeholder: "folder/name", list: "move-paths", autocomplete: "off", spellcheck: "false", oninput: () => { suggest(); draw(); } });
+  const options = el("datalist", { id: "move-paths" });
+  const overwrite = el("input", { type: "checkbox" });
+  const hint = el("div", { class: "cli-note" });
+  const error = el("div", { class: "error-box move-error hidden", role: "alert" });
+  const commands = el("div");
+  const moveBtn = el("button", { class: "btn primary", onclick: submit }, "Move");
+
+  function target() {
+    const p = pathIn.value.trim().split("/").filter(Boolean).join("/");
+    const mount = mountSel.value;
+    return {
+      mount, path: p,
+      valid: !!p && !pathIn.value.trim().endsWith("/") && !(mount === state.mount && p === path),
+      known: listed === `${mount}/${parentFolder(p)}`,
+      version: state.mounts.find((m) => m.name === mount).version,
+      exists: names.includes(baseName(p)),
+    };
+  }
+
+  /** Offer the content of the folder being typed. */
+  let seq = 0;
+  async function suggest() {
+    const mount = mountSel.value;
+    const folder = parentFolder(pathIn.value.trim().replace(/^\/+/, "") + "x");
+    if (listed === `${mount}/${folder}`) return;
+    const n = ++seq;
+    listed = null;
+    await new Promise((r) => setTimeout(r, 200));
+    if (n !== seq) return;
+    let found = [];
+    try { found = (await api("GET", "api/list?" + qs({ mount, path: folder }))).keys; } catch (_) { /* only a suggestion */ }
+    if (n !== seq) return;
+    names = found;
+    listed = `${mount}/${folder}`;
+    options.replaceChildren(...names.map((k) => el("option", { value: folder + k })));
+    draw();
+  }
+
+  function draw() {
+    const to = target();
+    const all = chosen.size === keys.length;
+    allBox.checked = all;
+    allBox.indeterminate = chosen.size > 0 && !all;
+    moveBtn.disabled = busy || !chosen.size || !to.valid;
+    moveBtn.textContent = chosen.size ? `Move ${chosen.size} key${chosen.size > 1 ? "s" : ""}` : "Move";
+    error.classList.add("hidden");
+    const after = !all ? "" : state.kvVersion === 2
+      ? " No key is left here, so the latest version of this secret is deleted (it can be undeleted)."
+      : " No key is left here, so this secret is deleted.";
+    hint.textContent = (!to.valid ? "Enter the path of another secret, new or existing."
+      : !to.known ? "" : to.exists ? "The keys are added to the existing secret." : "A new secret is created.") + after;
+    if (!chosen.size || !to.valid) { commands.replaceChildren(); return; }
+    const cmd = cli.move(path, keys.filter((k) => chosen.has(k)), all, cas, to);
+    setChildren(commands,
+      cliBlock("CLI: 1. copy to the destination", cmd.copy, "Requires jq. Overwrites keys of the same name at the destination."),
+      cliBlock("CLI: 2. remove from here", cmd.remove));
+  }
+
+  async function submit() {
+    const to = target();
+    const mount = state.mount;
+    busy = true;
+    draw();
+    try {
+      const res = await api("POST", "api/move", { mount, path, keys: [...chosen], cas, to_mount: to.mount, to_path: to.path, overwrite: overwrite.checked });
+      closeModal();
+      toast(`Moved to ${to.mount}/${to.path}`);
+      if (res.source_deleted) {
+        selectMount(to.mount);
+        await loadFolder(parentFolder(to.path));
+        await openSecret(to.path);
+      } else {
+        await loadFolder(state.folder); // the new secret may be in this folder
+        await openSecret(path);
+      }
+    } catch (e) {
+      busy = false;
+      draw();
+      error.textContent = e.message;
+      error.classList.remove("hidden");
+    }
+  }
+
+  openModal("Move keys", [
+    el("div", { class: "cli-note move-source" }, `From ${state.mount}/${path}`),
+    el("div", { class: "move-keys" },
+      keys.length > 1 ? el("label", { class: "muted" }, allBox, "All keys") : null,
+      keys.map((k, i) => el("label", { class: "move-key" }, boxes[i], k))),
+    el("div", { class: "move-target" },
+      el("div", { class: "field" }, el("label", { for: "move-mount" }, "Engine"), mountSel),
+      el("div", { class: "field" }, el("label", { for: "move-path" }, "Destination secret"), pathIn, options)),
+    hint,
+    el("label", { class: "move-overwrite" }, overwrite, "Overwrite keys that already exist at the destination"),
+    error,
+    el("div", { class: "btn-row move-foot" },
+      el("button", { class: "btn", onclick: closeModal }, "Cancel"), moveBtn),
+    commands,
+    state.kvVersion === 2 ? el("div", { class: "cli-note" }, "The version history stays here: older versions of this secret still contain the moved values.") : null,
+  ]);
+  draw();
+  suggest();
+  pathIn.focus();
 }
 
 // --------------------------------------------------------------------------

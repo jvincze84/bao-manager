@@ -50,6 +50,11 @@ from a Secret. All code, UI text and docs are in **English**.
 - Patches use a JSON merge patch (`PATCH …/data/…`, content type
   `application/merge-patch+json`) with `cas` set to the version being edited.
   A `null` value removes a key. KV v1 is read, merged and written back.
+- **Move** (`POST /api/move`) writes the destination first, then removes the keys
+  from the source, so a failure never loses a value. It writes the whole
+  destination secret with `cas` (a merge patch would merge nested values). When no
+  key is left, the source gets a soft delete (v2) or a delete (v1). Version history
+  and custom metadata are not moved.
 - Create uses `cas=0`. A CAS failure is mapped to HTTP 409.
 - Mounts are auto-discovered through `sys/internal/ui/mounts`, falling back to
   `sys/mounts` (the real token has no access to `sys/mounts`). `BAO_KV_MOUNTS`
